@@ -339,8 +339,13 @@ app.get('/staff/orders', async (c) => {
     where o.created_at > now() - interval '18 hours' order by o.created_at desc`;
   // Для бариста каждая позиция с размером, молоком и сиропом: «2 × Капучино — M, 300 мл, овсяное молоко».
   const said = (l: {id: string; o: Choice; qty: number; name: string}) => {
-    const it = l.id === SUB.id ? SUB : MENU.find((m) => m.id === l.id);
-    const opt = it ? optText(it, l.o ?? {}) : '';
+    let opt = '';
+    try {
+      const it = l.id === SUB.id ? SUB : MENU.find((m) => m.id === l.id);
+      opt = it ? optText(it, l.o ?? {}) : '';
+    } catch {
+      // старый заказ с вариантом, которого уже нет в меню: покажем без опций
+    }
     return `${l.qty > 1 ? l.qty + ' × ' : ''}${l.name}${opt ? ' — ' + opt : ''}`;
   };
   return c.json({orders: rows.map((r) => ({...r, dishes: ((r.lines ?? []) as {id: string; o: Choice; qty: number; name: string}[]).map(said)}))});

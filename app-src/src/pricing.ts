@@ -90,7 +90,7 @@ export function extrasText(s: Calc) {
   if (s.napkins) t.push('салфетки');
   if (s.mode !== 'hall' && s.carrier) t.push('подставка для стаканов');
   if (s.mode !== 'hall' && s.sticks) t.push('сахар и палочки');
-  return t.join(', ');
+  return t.filter(Boolean).join(', ');
 }
 
 export function totals(s: Calc) {
@@ -156,11 +156,12 @@ export function buildOrder(s: Calc, t: Totals, how: string, no: number, at: numb
 /** Опции позиции словами: «M, 300 мл, овсяное молоко, карамель». Общая для приложения и экрана бариста. */
 export function optText(item: Item, o: Choice) {
   const t: string[] = [];
-  const name = (k: OptKey) => item.opts![k]![o[k] ?? 0][0];
+  // Вариант могли убрать из меню после заказа: тогда просто не пишем его, а не падаем.
+  const name = (k: OptKey) => item.opts?.[k]?.[o[k] ?? 0]?.[0] ?? '';
   if (item.opts?.size) t.push(name('size'));
   if (item.opts?.dish) t.push(name('dish'));
   if (item.opts?.drink) t.push(name('drink'));
-  if (item.opts?.milk && o.milk) {
+  if (item.opts?.milk && o.milk && name('milk')) {
     const m = name('milk');
     t.push(m.toLowerCase() + (/^(С|Без)/.test(m) ? '' : ' молоко'));
   }
@@ -169,5 +170,5 @@ export function optText(item: Item, o: Choice) {
   if (item.opts?.temp && o.temp) t.push(name('temp').toLowerCase());
   if (o.shot) t.push('доп. эспрессо');
   if (o.warm) t.push('подогреть');
-  return t.join(', ');
+  return t.filter(Boolean).join(', ');
 }
