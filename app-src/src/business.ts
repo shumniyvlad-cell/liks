@@ -84,9 +84,9 @@ export const MENU: Item[] = [
   {id: 'oat-granola', cat: 'breakfast', name: 'Овсяная каша с гранолой', desc: 'На топлёном молоке, с яблоками в карамели и гранолой.', photo: 'oat-granola', price: 330},
   {id: 'oat-banana', cat: 'breakfast', name: 'Овсяная каша с бананом', desc: 'На банановом молоке, с яблоками в карамели и бананом.', photo: 'oat-banana', price: 330},
   {id: 'rice', cat: 'breakfast', name: 'Рисовая каша с беконом', desc: 'Сытная: бекон, пармезан и яйцо пашот.', photo: 'rice', price: 390},
-  {id: 'waffle-apple', cat: 'breakfast', name: 'Вафля с яблоками и крем-сыром', desc: 'Тёплая вафля, яблоки в карамели и крем-сыр.', photo: 'waffle-apple', price: 360},
+  {id: 'waffle-apple', cat: 'breakfast', name: 'Вафля с яблоками и крем-сыром', desc: 'Тёплая вафля, яблоки в карамели и крем-сыр.', photo: 'waffle-apple-sq', price: 360},
   {id: 'waffle-salmon', cat: 'breakfast', name: 'Вафля «Сырный бенедикт» с лососем', desc: 'Сырная вафля, лосось, яйцо пашот и соус голландез.', photo: 'waffle-salmon', price: 590},
-  {id: 'waffle-prosciutto', cat: 'breakfast', name: 'Вафля «Сырный бенедикт» с прошутто', desc: 'Сырная вафля, прошутто, яйцо пашот и соус голландез.', photo: 'waffle-prosciutto', price: 590},
+  {id: 'waffle-prosciutto', cat: 'breakfast', name: 'Вафля «Сырный бенедикт» с прошутто', desc: 'Сырная вафля, прошутто, яйцо пашот и соус голландез.', photo: 'waffle-prosciutto-sq', price: 590},
 
   {id: 'croque', cat: 'sandwich', name: 'Крок мадам с ветчиной', desc: 'Горячий тост с ветчиной и сыром, сверху яичница.', photo: 'croque', price: 550, hit: true},
   {id: 'sandwich-salmon', cat: 'sandwich', name: 'Сэндвич с лососем и шпинатом', desc: 'Слабосолёный лосось, шпинат и крем-сыр.', photo: 'sandwich-salmon', price: 480},
