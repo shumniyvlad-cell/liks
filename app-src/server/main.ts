@@ -8,7 +8,7 @@ import {Hono, type Context} from 'hono';
 import {bodyLimit} from 'hono/body-limit';
 import {deleteCookie, getCookie, setCookie} from 'hono/cookie';
 import {byId, cafe, MENU, MODES, SUB, type Item, type ModeId, type OptKey} from '../src/business';
-import {buildOrder, totals, unitPrice, type Calc, type Choice, type Line, type PastOrder, type User} from '../src/pricing';
+import {buildOrder, optText, totals, unitPrice, type Calc, type Choice, type Line, type PastOrder, type User} from '../src/pricing';
 import type postgres from 'postgres';
 import {migrate, sql} from './db';
 import {sendSms} from './sms';
@@ -29,6 +29,8 @@ const AUTH_TEST = env.AUTH_TEST === '1';
 const TEST_PHONES = new Set((env.TEST_PHONES ?? '').split(',').map((p) => p.replace(/\D/g, '').replace(/^8/, '7')).filter((p) => p.length === 11).map((p) => '+' + p));
 // Тестовая оплата: заказ онлайн считается оплаченным сразу. Только для стенда, на бою — подтверждение банка.
 const PAY_TEST = env.PAY_TEST === '1';
+// Онлайн-оплата (СБП, карта) — только когда подключён банк. Без неё: в зале и с собой, оплата на кассе.
+const PAY_ONLINE = env.PAY_ONLINE === '1';
 const STAFF_KEY = env.STAFF_KEY ?? '';
 const COOKIE = 'liks_s';
 const SESSION_DAYS = 180;
@@ -182,7 +184,7 @@ app.get('/health', async (c) => {
 });
 
 // Меню для приложения: карточки из админки с ценами кассы. Пусто — касса ещё не выгружалась, приложение берёт меню из кода.
-app.get('/menu', (c) => c.json({items: liveMenu().length ? liveMenu() : null}));
+app.get('/menu', (c) => c.json({items: liveMenu().length ? liveMenu() : null, payOnline: PAY_ONLINE}));
 
 app.post('/auth/code', async (c) => {
   const {phone: raw} = await c.req.json<{phone?: string}>();
@@ -270,6 +272,8 @@ app.post('/orders', async (c) => {
   const pay = String(b.pay);
   if (!['sbp', 'card', 'cash'].includes(pay)) throw new Bad('Выберите способ оплаты.');
   if (pay === 'cash' && (mode === 'car' || mode === 'delivery')) throw new Bad('К машине и с доставкой — только оплата онлайн.');
+  if (!PAY_ONLINE && pay !== 'cash') throw new Bad('Онлайн-оплату кафе ещё подключает. Выберите «При получении».');
+  if (!PAY_ONLINE && (mode === 'car' || mode === 'delivery')) throw new Bad('Пока принимаем заказы в зал и с собой.');
   const s: Omit<Calc, 'user'> = {
     mode, cart,
     table: str(b.table, 3), plate: str(b.plate, 6).toUpperCase(), region: str(b.region, 3),
@@ -307,9 +311,19 @@ app.post('/orders', async (c) => {
     // Списываем сразу, чтобы одни баллы нельзя было потратить в двух заказах; начисляем только оплаченное.
     await tx`update users set points = points - ${r.spend.points}, stamps = stamps - ${r.spend.stamps}, sub = sub - ${r.spend.sub} where id = ${id}`;
     if (paid) await credit(tx, next);
-    return r.order;
+    return {...r.order, id: String(next), status: 'new'};
   });
   return c.json({order: result, user: await loadUser(id)});
+});
+
+/* ── статус своего заказа: приложение гостя спрашивает раз в несколько секунд ── */
+app.get('/orders/:id/status', async (c) => {
+  const id = await needUser(c);
+  const oid = c.req.param('id');
+  if (!/^\d+$/.test(oid)) throw new Bad('Нет такого заказа.', 404);
+  const [o] = await sql<{status: string}[]>`select status from orders where id = ${oid} and user_id = ${id}`;
+  if (!o) throw new Bad('Нет такого заказа.', 404);
+  return c.json({status: o.status});
 });
 
 /* ── экран бариста: заказы за сегодня и смена статуса, по ключу из окружения ── */
@@ -323,7 +337,13 @@ app.get('/staff/orders', async (c) => {
     select o.id, o.no, o.created_at, o.mode, o.how, o.pay, o.paid, o.status, o.items, o.lines, o.details, o.total, u.name, u.phone
     from orders o join users u on u.id = o.user_id
     where o.created_at > now() - interval '18 hours' order by o.created_at desc`;
-  return c.json({orders: rows});
+  // Для бариста каждая позиция с размером, молоком и сиропом: «2 × Капучино — M, 300 мл, овсяное молоко».
+  const said = (l: {id: string; o: Choice; qty: number; name: string}) => {
+    const it = l.id === SUB.id ? SUB : MENU.find((m) => m.id === l.id);
+    const opt = it ? optText(it, l.o ?? {}) : '';
+    return `${l.qty > 1 ? l.qty + ' × ' : ''}${l.name}${opt ? ' — ' + opt : ''}`;
+  };
+  return c.json({orders: rows.map((r) => ({...r, dishes: ((r.lines ?? []) as {id: string; o: Choice; qty: number; name: string}[]).map(said)}))});
 });
 app.post('/staff/orders/:id', async (c) => {
   staff(c);

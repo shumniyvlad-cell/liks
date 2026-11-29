@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   // Относительные пути: сайт живёт в /liks/. Сборка в dist, на бой копирует npm run publish.
   base: './',
-  build: {outDir: 'dist', emptyOutDir: true, rollupOptions: {input: {main: 'index.html', admin: 'admin.html'}}},
+  build: {outDir: 'dist', emptyOutDir: true, rollupOptions: {input: {main: 'index.html', admin: 'admin.html', barista: 'barista.html'}}},
   plugins: [react()],
   // npm run dev с VITE_BACKEND=server ходит в локальный сервер (npm run dev:api) на :8787.
   server: {proxy: {'/api': {target: 'http://127.0.0.1:8787', changeOrigin: false}}},

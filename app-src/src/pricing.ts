@@ -29,6 +29,9 @@ export type Order = {
   extras: string;
   comment: string;
   demo: boolean;
+  /** С сервером: номер заказа в базе и статус, который ставит бариста. */
+  id?: string;
+  status?: 'new' | 'cooking' | 'ready' | 'done' | 'cancelled';
 };
 export type Pay = 'sbp' | 'card' | 'cash';
 
@@ -148,4 +151,23 @@ export function buildOrder(s: Calc, t: Totals, how: string, no: number, at: numb
     /** Начисляется только после оплаты: кешбэк, новые чашки, купленный абонемент. */
     credit: {points: t.earn, stamps: giftUsed ? Math.max(0, coffeeCount - 1) : coffeeCount - (subUsed ? 1 : 0), sub: subBought * 20},
   };
+}
+
+/** Опции позиции словами: «M, 300 мл, овсяное молоко, карамель». Общая для приложения и экрана бариста. */
+export function optText(item: Item, o: Choice) {
+  const t: string[] = [];
+  const name = (k: OptKey) => item.opts![k]![o[k] ?? 0][0];
+  if (item.opts?.size) t.push(name('size'));
+  if (item.opts?.dish) t.push(name('dish'));
+  if (item.opts?.drink) t.push(name('drink'));
+  if (item.opts?.milk && o.milk) {
+    const m = name('milk');
+    t.push(m.toLowerCase() + (/^(С|Без)/.test(m) ? '' : ' молоко'));
+  }
+  if (item.opts?.syrup && o.syrup) t.push(name('syrup').toLowerCase());
+  if (item.opts?.sugar && o.sugar) t.push(name('sugar').toLowerCase() + (o.sugar === 1 || o.sugar === 2 ? ' сахара' : ''));
+  if (item.opts?.temp && o.temp) t.push(name('temp').toLowerCase());
+  if (o.shot) t.push('доп. эспрессо');
+  if (o.warm) t.push('подогреть');
+  return t.join(', ');
 }

@@ -2,7 +2,7 @@
 // (сборка VITE_BACKEND=server), в демо без сервера — тоже в браузере.
 
 import {useSyncExternalStore} from 'react';
-import {byId, cafe, inMenu, type Item, type ModeId, type OptKey} from './business';
+import {byId, cafe, inMenu, type ModeId, type OptKey} from './business';
 import {api, online} from './api';
 import * as P from './pricing';
 import type {Choice, Line, Order, Pay, User} from './pricing';
@@ -107,23 +107,7 @@ export const vibrate = (p: number | number[]) => {
 
 export const unitPrice = P.unitPrice;
 export const photoOf = (item: ReturnType<typeof byId>, o: Choice = {}) => (item.opts?.dish ? item.opts.dish[o.dish ?? 0][2]! : item.photo);
-export function optText(item: Item, o: Choice) {
-  const t: string[] = [];
-  const name = (k: OptKey) => item.opts![k]![o[k] ?? 0][0];
-  if (item.opts?.size) t.push(name('size'));
-  if (item.opts?.dish) t.push(name('dish'));
-  if (item.opts?.drink) t.push(name('drink'));
-  if (item.opts?.milk && o.milk) {
-    const m = name('milk');
-    t.push(m.toLowerCase() + (/^(С|Без)/.test(m) ? '' : ' молоко'));
-  }
-  if (item.opts?.syrup && o.syrup) t.push(name('syrup').toLowerCase());
-  if (item.opts?.sugar && o.sugar) t.push(name('sugar').toLowerCase() + (o.sugar === 1 || o.sugar === 2 ? ' сахара' : ''));
-  if (item.opts?.temp && o.temp) t.push(name('temp').toLowerCase());
-  if (o.shot) t.push('доп. эспрессо');
-  if (o.warm) t.push('подогреть');
-  return t.join(', ');
-}
+export const optText = P.optText;
 
 export const lineKey = (id: string, o: Choice) => id + '|' + JSON.stringify(o);
 export function addToCart(id: string, o: Choice, qty = 1) {
@@ -178,9 +162,25 @@ export async function placeOrder(how: string): Promise<Order> {
 }
 
 /** В тестовом режиме этапы идут быстро, чтобы был виден весь путь. */
+const STATUS_STEP = {new: 0, cooking: 1, ready: 2, done: 99} as const;
 export function stage(o: Order) {
+  // С сервером этап ставит бариста, без сервера (демо) — идём по таймеру.
+  if (o.status && o.status !== 'cancelled') return Math.min(o.steps.length - 1, STATUS_STEP[o.status]);
+  if (o.status === 'cancelled') return 0;
   const per = o.demo ? 9e3 : (o.eta - o.at) / o.steps.length;
   return Math.min(o.steps.length - 1, Math.floor((Date.now() - o.at) / per));
+}
+
+/** Свежий статус заказа с сервера: бариста двигает его кнопками на своём экране. */
+export async function refreshOrder() {
+  const o = state.order;
+  if (!online || !o?.id || o.status === 'done' || o.status === 'cancelled') return;
+  try {
+    const r = await api<{status: Order['status']}>(`/orders/${o.id}/status`);
+    if (r.status !== state.order?.status && state.order?.id === o.id) set({order: {...o, status: r.status}});
+  } catch {
+    // нет связи — покажем прошлый статус
+  }
 }
 
 /** Код в СМС. Без сервера ничего не отправляем: в демо подходит любой код. */

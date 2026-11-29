@@ -17,10 +17,11 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {Art} from '../ui/brand';
 import {artColor} from '../ui/parts';
-import {byId, cafe, img, MODES, PROMOS, SUB, type Item, type ModeId, type Opt, type OptKey} from '../business';
+import {byId, cafe, flags, img, MODES, PROMOS, SUB, type Item, type ModeId, type Opt, type OptKey} from '../business';
 import {
   addToCart, changeQty, cutlery, drinksInCart, get, giftReady, isOpen, optText, photoOf, placeOrder, plural, requestCode, rub, saveBday, set, signIn, validLine,
   stage, T, totals, unitPrice, useStore, vibrate, type Choice, type Pay,
+  refreshOrder,
 } from '../store';
 import {useUI, type Sheet} from '../ui/ctx';
 import {CardIcon, CashIcon, SbpIcon} from '../ui/icons';
@@ -185,7 +186,13 @@ function CartSheet() {
   const away = s.mode !== 'hall';
   const drinks = drinksInCart(s), n = cutlery(s);
   const payOff = s.mode === 'delivery' || s.mode === 'car';
-  const pay: Pay = payOff && s.pay === 'cash' ? 'sbp' : s.pay;
+  const pay: Pay = !flags.payOnline ? 'cash' : payOff && s.pay === 'cash' ? 'sbp' : s.pay;
+  // Пока банк не подключён: только в зале и с собой, оплата на кассе.
+  const modes = (Object.keys(MODES) as ModeId[]).filter((k) => flags.payOnline || k === 'hall' || k === 'togo');
+  useEffect(() => {
+    if (flags.payOnline) return;
+    if (s.pay !== 'cash' || payOff) set({pay: 'cash', ...(payOff ? {mode: 'togo' as ModeId} : {})});
+  }, [s.pay, payOff]);
 
   useEffect(() => {
     if (!err) return;
@@ -229,7 +236,7 @@ function CartSheet() {
     <VStack gap={5}>
       <Heading level={2}>Ваш заказ</Heading>
       <div className="chips chips--scroll" role="radiogroup" aria-label="Как забрать">
-        {(Object.keys(MODES) as ModeId[]).map((k) => (
+        {modes.map((k) => (
           <button key={k} type="button" role="radio" aria-checked={s.mode === k} className="chip" onClick={() => (setErr(null), set({mode: k, when: 'asap'}))}>
             {MODES[k].name}
           </button>
@@ -337,14 +344,18 @@ function CartSheet() {
       <VStack gap={2}>
         <Text weight="semibold">Оплата</Text>
         <div className="pay" role="radiogroup" aria-label="Оплата">
-          <button type="button" role="radio" className="chip" aria-checked={pay === 'sbp'} onClick={() => set({pay: 'sbp'})}>
-            <SbpIcon />
-            <span>СБП<small>через приложение банка</small></span>
-          </button>
-          <button type="button" role="radio" className="chip" aria-checked={pay === 'card'} onClick={() => set({pay: 'card'})}>
-            <CardIcon />
-            <span>Картой онлайн<small>Мир, Visa, Mastercard</small></span>
-          </button>
+          {flags.payOnline && (
+            <>
+              <button type="button" role="radio" className="chip" aria-checked={pay === 'sbp'} onClick={() => set({pay: 'sbp'})}>
+                <SbpIcon />
+                <span>СБП<small>через приложение банка</small></span>
+              </button>
+              <button type="button" role="radio" className="chip" aria-checked={pay === 'card'} onClick={() => set({pay: 'card'})}>
+                <CardIcon />
+                <span>Картой онлайн<small>Мир, Visa, Mastercard</small></span>
+              </button>
+            </>
+          )}
           {!payOff && (
             <button type="button" role="radio" className="chip" aria-checked={pay === 'cash'} onClick={() => set({pay: 'cash'})}>
               <CashIcon />
@@ -576,11 +587,12 @@ function StatusSheet({fresh}: {fresh: boolean}) {
   const {close} = useUI();
   const [, tick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 2000);
+    const t = setInterval(() => (tick((n) => n + 1), void refreshOrder()), 3000);
     return () => clearInterval(t);
   }, []);
   if (!order) return null;
   const i = stage(order);
+  const off = order.status === 'cancelled';
   return (
     <VStack gap={4}>
       {fresh && (
@@ -597,7 +609,8 @@ function StatusSheet({fresh}: {fresh: boolean}) {
         {order.extras && <Text color="secondary" size="sm" justify={fresh ? 'center' : 'start'} display="block">{T(order.extras[0].toUpperCase() + order.extras.slice(1))}.</Text>}
         {order.comment && <Text color="secondary" size="sm" justify={fresh ? 'center' : 'start'} display="block">«{order.comment}»</Text>}
       </VStack>
-      <ol className="steps" aria-live="polite">
+      {off && <Text weight="semibold" display="block">Заказ отменён. Подойдите к бариста, разберёмся.</Text>}
+      <ol className="steps" aria-live="polite" hidden={off}>
         {order.steps.map(([a, b], j) => (
           <li key={a} className={j < i ? 'is-done' : j === i ? 'is-now' : ''} aria-current={j === i ? 'step' : undefined}>
             <span>

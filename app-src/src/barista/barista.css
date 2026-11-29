@@ -1,0 +1,13 @@
+/* Экран бариста: крупно, читается с метра, новый заказ выделен цветом бренда. */
+.bar { min-height: 100dvh; background: var(--color-background-body); padding: var(--spacing-5) var(--spacing-4) var(--spacing-10); max-width: 820px; margin-inline: auto; }
+.bar__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--spacing-4); }
+.bar__card { display: grid; gap: var(--spacing-3); padding: var(--spacing-4); border-radius: var(--radius-container); background: var(--color-background-surface); border: 2px solid var(--line); }
+.bar__card[data-status='new'] { border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in oklab, var(--brand) 18%, transparent); }
+.bar__card[data-status='ready'] { border-color: var(--forest); }
+.bar__no { font-family: var(--display); font-weight: 900; font-size: 2.4rem; line-height: 1; color: var(--brand); }
+.bar__sum { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.bar__mode { margin: 0; font-weight: 700; font-size: 1.15rem; }
+.bar__items { margin: 0; padding-inline-start: 1.2em; display: grid; gap: var(--spacing-1); font-size: 1.1rem; }
+.bar__comment { margin: 0; font-style: italic; }
+.bar__closed summary { cursor: pointer; color: var(--color-text-secondary); }
+.bar__closed ul { margin: var(--spacing-2) 0 0; padding-inline-start: 1.2em; color: var(--color-text-secondary); }

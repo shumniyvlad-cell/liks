@@ -7,7 +7,7 @@ import {Button} from '@astryxdesign/core/Button';
 import {StatusDot} from '@astryxdesign/core/StatusDot';
 import {ClockIcon, MapPinIcon} from '@heroicons/react/24/outline';
 import {byId, cafe, img, inMenu, MENU, MODES, PROMOS, type ModeId} from '../business';
-import {addToCart, isOpen, rub, set, stage, T, useStore, validLine, vibrate} from '../store';
+import {addToCart, isOpen, refreshOrder, rub, set, stage, T, useStore, validLine, vibrate} from '../store';
 import {useUI} from '../ui/ctx';
 import {CarIcon, MODE_ICON} from '../ui/icons';
 import {LoyaltyCard} from '../ui/LoyaltyCard';
@@ -24,18 +24,19 @@ function LiveOrder() {
   const {open} = useUI();
   const [, tick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 3000);
+    const t = setInterval(() => (tick((n) => n + 1), void refreshOrder()), 4000);
     return () => clearInterval(t);
   }, []);
   if (!order) return null;
-  const i = stage(order), last = i >= order.steps.length - 1;
+  const off = order.status === 'cancelled';
+  const i = stage(order), last = off || i >= order.steps.length - 1;
   if (last && Date.now() - order.at > 30 * 60e3) return null;
   const left = Math.max(0, Math.ceil((order.eta - Date.now()) / 60e3));
   return (
     <button type="button" className="live" onClick={() => open({k: 'status'})} aria-label={`Заказ №${order.no}: ${order.steps[i][0]}. Подробнее`}>
       <b>Заказ №{order.no}</b>
-      <span className="live__eta">{last ? 'Готово' : `${left} мин`}</span>
-      <span>{order.steps[i][0]}</span>
+      <span className="live__eta">{off ? 'Отменён' : last ? 'Готово' : order.status ? '' : `${left} мин`}</span>
+      <span>{off ? 'Заказ отменён, подойдите к бариста' : order.steps[i][0]}</span>
       <span className="live__bar" aria-hidden="true">
         <i style={{width: `${Math.round(((i + 1) / order.steps.length) * 100)}%`}} />
       </span>

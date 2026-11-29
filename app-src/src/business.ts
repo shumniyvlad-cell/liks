@@ -108,6 +108,9 @@ export const SUB: Item = {
 };
 
 /** Меню с сервера (цены кассы) — подменяет то, что в коде, до первого показа. */
+/** Онлайн-оплата подключена? Без неё — в зале и с собой, оплата на кассе. В демо без сервера — да. */
+export const flags = {payOnline: true};
+
 export function setMenu(items: Item[]) {
   MENU.splice(0, MENU.length, ...items);
 }
