@@ -93,10 +93,13 @@ export function mountAgent(app: Hono, needAdmin: (c: Context) => Promise<{login:
     if (!sigmaOn) throw new Bad('Касса не настроена на сервере.', 503);
     const method = c.req.method.toUpperCase();
     const url = new URL(c.req.url);
-    const path = url.pathname.replace(/^\/api\/agent\/sigma\//, '') + url.search;
-    if (path.includes('..') || /^(https?:)?\/\//.test(path)) throw new Bad('Странный путь.', 400);
-    // Удалять товары и позиции меню помощнику нельзя: это делают люди в кабинете.
-    if (method === 'DELETE' && /(^|\/)(products|menu-products|menus|groups)\//.test(path) && !/tech-spec/.test(path)) throw new Bad('Удаление товаров и меню — только в кабинете SIGMA.', 403);
+    const bare = url.pathname.replace(/^\/api\/agent\/sigma\//, '');
+    if (/%2f|%5c|\\/i.test(bare) || bare.includes('..') || bare.startsWith('/')) throw new Bad('Странный путь.', 400);
+    const path = bare + url.search;
+    // Удалять помощнику можно только документы склада, их строки и строки техкарт. Товары и меню — люди в кабинете.
+    const DELETABLE = [/^waybills\/[\w-]+$/, /^waybills\/[\w-]+\/elements\/[\w-]+$/, /^rest\/v5\/companies\/[\w-]+\/tech-spec\/[\w-]+\/items\/[\w-]+$/];
+    if (method === 'DELETE' && !DELETABLE.some((re) => re.test(bare))) throw new Bad('Это удаление — только в кабинете SIGMA.', 403);
+    if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) throw new Bad('Метод не поддерживается.', 405);
     const body = method === 'GET' ? undefined : await c.req.text();
     const r = await sigmaRaw(method, path, body);
     if (method !== 'GET') await sql`insert into agent_sigma_log (method, path, status, body) values (${method}, ${path}, ${r.status}, ${(body ?? '').slice(0, 4000)})`;
