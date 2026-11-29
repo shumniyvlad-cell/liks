@@ -35,6 +35,13 @@ echo "== Пакеты и перезапуск"
 "${SSH[@]}" "$HOST" 'set -e
 chown -R liks:liks /opt/liks
 cd /opt/liks/api && sudo -u liks HOME=/opt/liks npm install --omit=dev --no-audit --no-fund --silent
+# Помощник пишет ответ внутри liks-api: перезапуск его оборвёт. Ждём, пока ответов не будет (до 15 минут).
+for i in $(seq 1 180); do
+  n=$(sudo -u postgres psql -d liks -Atc "select count(*) from agent_msgs where status = '"'"'running'"'"'" 2>/dev/null || echo 0)
+  [ "${n:-0}" = "0" ] && break
+  [ "$i" = 1 ] && echo "   помощник отвечает ($n), жду"
+  sleep 5
+done
 systemctl restart liks-api
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsS 127.0.0.1:8787/api/health >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS 127.0.0.1:8787/api/health && echo

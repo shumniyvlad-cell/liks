@@ -75,6 +75,11 @@ function Files({msg, files}: {msg: string; files: (string | FileRef)[]}) {
   );
 }
 
+/** Сколько уже работает: «40 с», «3 мин». */
+const since = (s: string) => {
+  const sec = Math.max(0, Math.round((Date.now() - new Date(s).getTime()) / 1000));
+  return sec < 60 ? `${sec} с` : `${Math.floor(sec / 60)} мин`;
+};
 const when = (s: string) => new Date(s).toLocaleString('ru-RU', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
 
 export default function AgentPage() {
@@ -279,16 +284,18 @@ export default function AgentPage() {
                 </ChatMessage>
               ) : (
                 <ChatMessage key={m.id} sender="assistant">
-                  {m.steps.length > 0 && (
+                  {(m.steps.length > 0 || m.status === 'running') && (
                     <ChatSystemMessage>
-                      {m.status === 'running' ? `Работает: ${m.steps[m.steps.length - 1]}` : `Шагов: ${m.steps.length}`}
+                      {m.status === 'running'
+                        ? `Работает ${since(m.created_at)}${m.steps.length ? ': ' + m.steps[m.steps.length - 1] : ''}`
+                        : `Шагов: ${m.steps.length}`}
                     </ChatSystemMessage>
                   )}
                   <ChatMessageBubble variant="ghost">
                     {m.text ? (
                       <Markdown density="compact" isStreaming={m.status === 'running'}>{m.text}</Markdown>
                     ) : (
-                      <Text color="secondary">{m.status === 'running' ? 'Думает…' : 'Без ответа.'}</Text>
+                      <Text color="secondary">{m.status === 'running' ? `Думает, ${since(m.created_at)}…` : 'Без ответа.'}</Text>
                     )}
                   </ChatMessageBubble>
                   <Files msg={m.id} files={m.files} />

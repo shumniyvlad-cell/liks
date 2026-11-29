@@ -69,7 +69,7 @@ async function runAgent(chatId: string, userMsgId: string, msgId: string, text: 
     if (r.status === 409) throw new Bad('Помощник ещё отвечает в этом разговоре.');
     if (!r.ok || !r.body) throw new Bad('Помощник сейчас недоступен, попробуйте через минуту.');
     const dec = new TextDecoder();
-    let buf = '', status = 'done', cost: number | null = null;
+    let buf = '', status = 'done', cost: number | null = null, finished = false;
     for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
       buf += dec.decode(chunk, {stream: true});
       let i;
@@ -91,8 +91,9 @@ async function runAgent(chatId: string, userMsgId: string, msgId: string, text: 
           if (f.ok) made.push(await saveFile(msgId, e.name, Buffer.from(await f.arrayBuffer())));
         }
         else if (e.type === 'tool' && e.line) steps = [...steps, e.line].slice(-200);
-        else if (e.type === 'done') cost = e.cost ?? null;
+        else if (e.type === 'done') (cost = e.cost ?? null), (finished = true);
         else if (e.type === 'error') {
+          finished = true;
           status = 'error';
           out += (out ? '\n\n' : '') + (e.message ?? 'Помощник остановился.');
         }
@@ -102,6 +103,11 @@ async function runAgent(chatId: string, userMsgId: string, msgId: string, text: 
         }
         dirty = true;
       }
+    }
+    // Поток закончился без итога: помощника перезапустили или оборвалась связь. Не выдаём обрывок за ответ.
+    if (!finished) {
+      status = 'error';
+      out += (out ? '\n\n' : '') + 'Ответ прервался на полпути. Напишите «продолжай» — помощник доделает.';
     }
     await flush(status, cost);
   } catch (e) {
