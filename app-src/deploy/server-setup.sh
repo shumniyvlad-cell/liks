@@ -77,6 +77,14 @@ EOF
   sudo -u postgres psql -qtAc "select 1 from pg_database where datname='liks'" | grep -q 1 || sudo -u postgres createdb -O liks liks
 fi
 
+log "Помощник: адрес и ключи (вписываются из /etc/liks-agent/env рабочего сервера, см. clients/liks/liks-agent)"
+grep -q '^AGENT_URL=' $ENV || cat >> $ENV <<'EOF'
+# Помощник (Claude на рабочем сервере): адрес, ключ к нему и его ключ к кассе через /api/agent/sigma
+AGENT_URL=
+AGENT_KEY=
+AGENT_SIGMA_KEY=
+EOF
+
 log "Касса SIGMA: ключи в окружении (значения вписываются руками, см. deploy/sigma-relay.mjs)"
 grep -q '^SIGMA_COMPANY=' $ENV || cat >> $ENV <<'EOF'
 # Касса SIGMA (облако АТОЛ): компания, меню, точка продаж и ключ приложения их кабинета.

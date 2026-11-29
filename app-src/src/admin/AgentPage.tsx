@@ -1,0 +1,212 @@
+// Помощник: чат с Claude о кафе. Ответ пишется на сервере в фоне, страница опрашивает его раз в секунду.
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {ChatComposer, ChatComposerDrawer, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatSystemMessage} from '@astryxdesign/core/Chat';
+import {VStack} from '@astryxdesign/core/VStack';
+import {HStack} from '@astryxdesign/core/HStack';
+import {Text} from '@astryxdesign/core/Text';
+import {Button} from '@astryxdesign/core/Button';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Skeleton} from '@astryxdesign/core/Skeleton';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Markdown} from '@astryxdesign/core/Markdown';
+import {Token} from '@astryxdesign/core/Token';
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
+import {useToast} from '@astryxdesign/core/Toast';
+import {adm, type AdminError} from './api';
+
+type Chat = {id: string; title: string; created_by: string; updated_at: string};
+type Msg = {id: string; role: 'user' | 'assistant'; text: string; steps: string[]; files: string[]; status: string; author: string; created_at: string};
+type Thread = {chat: Chat; msgs: Msg[]; running: boolean};
+type Att = {name: string; b64: string; size: number};
+
+const MAX_FILE = 12 * 1024 * 1024;
+const toB64 = (b: Blob) =>
+  new Promise<string>((ok, bad) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => bad(new Error('Не получилось прочитать файл.'));
+    r.readAsDataURL(b);
+  });
+/** Фото с телефона уменьшаем до 2000 px по длинной стороне: читать накладную хватает, а грузится в разы быстрее. */
+async function prepare(f: File): Promise<Att> {
+  if (f.type.startsWith('image/') && f.size > 1.5 * 1024 * 1024) {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(bmp.width * k);
+    cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise<Blob>((ok, bad) => cv.toBlob((b) => (b ? ok(b) : bad(new Error('Не получилось сжать фото.'))), 'image/jpeg', 0.85));
+    return {name: f.name.replace(/\.\w+$/, '') + '.jpg', b64: await toB64(blob), size: blob.size};
+  }
+  if (f.size > MAX_FILE) throw new Error(`«${f.name}» больше 12 МБ.`);
+  return {name: f.name, b64: await toB64(f), size: f.size};
+}
+const when = (s: string) => new Date(s).toLocaleString('ru-RU', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+
+export default function AgentPage() {
+  const toast = useToast();
+  const [chats, setChats] = useState<Chat[] | null>(null);
+  const [on, setOn] = useState(true);
+  const [err, setErr] = useState('');
+  const [cur, setCur] = useState<string | null>(null);
+  const [t, setT] = useState<Thread | null>(null);
+  const [text, setText] = useState('');
+  const [atts, setAtts] = useState<Att[]>([]);
+  const [sending, setSending] = useState(false);
+  const [del, setDel] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const loadChats = useCallback(() => {
+    setErr('');
+    return adm<{on: boolean; chats: Chat[]}>('/agent/chats')
+      .then((x) => {
+        setOn(x.on);
+        setChats(x.chats);
+        setCur((c) => c ?? x.chats[0]?.id ?? null);
+      })
+      .catch((e: AdminError) => setErr(e.message));
+  }, []);
+  useEffect(() => void loadChats(), [loadChats]);
+
+  const loadThread = useCallback((id: string) => adm<Thread>(`/agent/chats/${id}`).then(setT), []);
+  useEffect(() => {
+    setT(null);
+    if (cur) loadThread(cur).catch((e: AdminError) => toast({body: e.message}));
+  }, [cur, loadThread, toast]);
+
+  const running = !!t && (t.running || t.msgs.some((m) => m.status === 'running'));
+  useEffect(() => {
+    if (!running || !cur) return;
+    const h = setInterval(() => void loadThread(cur).catch(() => {}), 1000);
+    return () => clearInterval(h);
+  }, [running, cur, loadThread]);
+
+  const newChat = () =>
+    adm<{id: string}>('/agent/chats', {body: {}})
+      .then((x) => (setCur(x.id), loadChats()))
+      .catch((e: AdminError) => toast({body: e.message}));
+
+  const attach = async (list: FileList | null) => {
+    if (!list) return;
+    try {
+      const add = await Promise.all([...list].slice(0, 10).map(prepare));
+      setAtts((a) => [...a, ...add].slice(0, 10));
+    } catch (e) {
+      toast({body: (e as Error).message});
+    }
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const send = async (value: string) => {
+    const body = value.trim();
+    if (!body && !atts.length) return;
+    let id = cur;
+    setSending(true);
+    try {
+      if (!id) {
+        id = (await adm<{id: string}>('/agent/chats', {body: {}})).id;
+        setCur(id);
+      }
+      await adm(`/agent/chats/${id}/send`, {body: {text: body, files: atts.map(({name, b64}) => ({name, b64}))}});
+      setText('');
+      setAtts([]);
+      await loadThread(id);
+      void loadChats();
+    } catch (e) {
+      toast({body: (e as AdminError).message});
+    } finally {
+      setSending(false);
+    }
+  };
+  const stop = () => cur && adm(`/agent/chats/${cur}/stop`, {body: {}}).catch(() => {});
+  const remove = () => {
+    if (!cur) return;
+    adm(`/agent/chats/${cur}/delete`, {body: {}})
+      .then(() => (setDel(false), setCur(null), setT(null), loadChats()))
+      .catch((e: AdminError) => toast({body: e.message}));
+  };
+
+  if (err) return <EmptyState title="Помощник не загрузился" description={err} actions={<Button label="Повторить" variant="primary" onClick={() => void loadChats()} />} />;
+  if (!chats) return <VStack gap={2}>{[0, 1].map((i) => <Skeleton key={i} height={120} index={i} />)}</VStack>;
+  if (!on) return <EmptyState title="Помощник ещё не подключён" description="Влад включает его на сервере. Как только включит, здесь можно будет писать." />;
+
+  const options = chats.map((c) => ({value: c.id, label: `${c.title || 'Новый разговор'} · ${when(c.updated_at)}`}));
+  return (
+    <VStack gap={3}>
+      <HStack gap={2} wrap="wrap" align="end">
+        {chats.length > 0 && (
+          <Selector label="Разговор" isLabelHidden options={options} value={cur ?? ''} onChange={(v) => setCur(v)} />
+        )}
+        <Button label="Новый разговор" variant="secondary" onClick={newChat} />
+        {cur && <Button label="Удалить" variant="ghost" onClick={() => setDel(true)} isDisabled={running} />}
+      </HStack>
+
+      <input ref={fileRef} type="file" multiple hidden accept="image/*,.pdf,.xlsx,.xls,.csv,.docx,.txt" onChange={(e) => void attach(e.target.files)} />
+      <ChatLayout
+        composer={
+          <ChatComposer
+            value={text}
+            onChange={setText}
+            onSubmit={(v) => void send(v)}
+            onStop={stop}
+            isStopShown={running}
+            isDisabled={sending}
+            placeholder="Напишите помощнику: акция, накладная, остатки…"
+            headerActions={<Button label="Прикрепить файл" size="sm" variant="ghost" onClick={() => fileRef.current?.click()} />}
+            drawer={
+              atts.length ? (
+                <ChatComposerDrawer count={atts.length}>
+                  {atts.map((a, i) => (
+                    <Token key={i} label={a.name} onRemove={() => setAtts((x) => x.filter((_, j) => j !== i))} />
+                  ))}
+                </ChatComposerDrawer>
+              ) : undefined
+            }
+          />
+        }
+        emptyState={
+          <EmptyState
+            title="С чего начнём?"
+            description="Например: «придумай акцию на тихие часы с 15 до 17», «внеси накладную с фото», «сколько в остатках молока и на сколько дней хватит»."
+          />
+        }>
+        {t && t.msgs.length > 0 ? (
+          <ChatMessageList isStreaming={running}>
+            {t.msgs.map((m) =>
+              m.role === 'user' ? (
+                <ChatMessage key={m.id} sender="user">
+                  {m.files.length > 0 && (
+                    <HStack gap={1} wrap="wrap">
+                      {m.files.map((f, i) => <Token key={i} label={f} />)}
+                    </HStack>
+                  )}
+                  {m.text && <ChatMessageBubble>{m.text}</ChatMessageBubble>}
+                </ChatMessage>
+              ) : (
+                <ChatMessage key={m.id} sender="assistant">
+                  {m.steps.length > 0 && (
+                    <ChatSystemMessage>
+                      {m.status === 'running' ? `Работает: ${m.steps[m.steps.length - 1]}` : `Шагов: ${m.steps.length}`}
+                    </ChatSystemMessage>
+                  )}
+                  <ChatMessageBubble variant="ghost">
+                    {m.text ? (
+                      <Markdown density="compact" isStreaming={m.status === 'running'}>{m.text}</Markdown>
+                    ) : (
+                      <Text color="secondary">{m.status === 'running' ? 'Думает…' : 'Без ответа.'}</Text>
+                    )}
+                  </ChatMessageBubble>
+                </ChatMessage>
+              ),
+            )}
+          </ChatMessageList>
+        ) : null}
+      </ChatLayout>
+
+      <AlertDialog isOpen={del} onOpenChange={setDel} title="Удалить разговор?"
+        description="Переписка удалится из админки. То, что помощник уже внёс в кассу, останется."
+        actionLabel="Удалить" cancelLabel="Отмена" onAction={remove} />
+    </VStack>
+  );
+}

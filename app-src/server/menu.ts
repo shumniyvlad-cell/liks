@@ -43,10 +43,10 @@ const NAMES: Record<string, string[]> = {
 };
 
 const TEA_SWEET: Item['opts'] = {sugar: [['Без сахара', 0], ['Сахар отдельно', 0], ['Мёд отдельно', 0]]};
-// Чаи из кассы. Фото — свои кадры чайника: ягодный под клюкву, облепиховый под персик и грушу.
+// Чаи из кассы. Фото — свои кадры чайника: ягодный под клюкву; персик-груша — тот же чайник, переснят Nano Banana Pro 29.11.
 const EXTRA: Item[] = [
   {id: 'tea-cranberry', cat: 'other', name: 'Чай клюква-можжевельник', desc: 'Клюква и можжевельник. Чайник.', photo: 'tea-berry', price: 300, opts: TEA_SWEET},
-  {id: 'tea-peach', cat: 'other', name: 'Чай персик-груша', desc: 'Персик и груша. Чайник.', photo: 'tea-buckthorn', price: 300, opts: TEA_SWEET},
+  {id: 'tea-peach', cat: 'other', name: 'Чай персик-груша', desc: 'Персик и груша. Чайник.', photo: 'tea-peach', price: 300, opts: TEA_SWEET},
 ];
 const RENAME: Record<string, Partial<Item>> = {
   shawarma: {name: 'Ролл с курицей', desc: 'Курица, капуста, морковь, огурец и соус в томатной лепёшке.', soon: false},

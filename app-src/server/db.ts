@@ -167,5 +167,36 @@ export async function migrate() {
       data jsonb not null,
       updated_at timestamptz not null default now()
     );
+
+    -- Помощник (Claude на рабочем сервере Влада): разговоры, сообщения и журнал его записей в кассу.
+    create table if not exists agent_chats (
+      id text primary key,
+      title text not null default '',
+      session_id text,
+      created_by text not null default '',
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    create table if not exists agent_msgs (
+      id bigserial primary key,
+      chat_id text not null references agent_chats on delete cascade,
+      role text not null,
+      text text not null default '',
+      steps jsonb not null default '[]',
+      files jsonb not null default '[]',
+      status text not null default 'done',
+      cost numeric,
+      author text not null default '',
+      created_at timestamptz not null default now()
+    );
+    create index if not exists agent_msgs_chat on agent_msgs (chat_id, id);
+    create table if not exists agent_sigma_log (
+      id bigserial primary key,
+      at timestamptz not null default now(),
+      method text not null,
+      path text not null,
+      status int not null,
+      body text not null default ''
+    );
   `);
 }

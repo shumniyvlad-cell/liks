@@ -119,6 +119,24 @@ async function call<T>(base: string, path: string, init: {method?: string; body?
   }
   throw new SigmaError('SIGMA не пускает.');
 }
+/** Сквозной запрос для помощника: отдаёт статус и тело как есть. chs/… — отчёты, остальное — api-s03. */
+export async function sigmaRaw(method: string, path: string, body?: string): Promise<{status: number; text: string}> {
+  const [base, p] = path.startsWith('chs/') ? [CHS, path.slice(4)] : [API, path];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await fetch(base + p, {
+      method,
+      headers: {authorization: 'Bearer ' + (await token()), accept: 'application/json', 'content-type': 'application/json'},
+      body: method === 'GET' || method === 'HEAD' ? undefined : body,
+      signal: AbortSignal.timeout(60e3),
+    });
+    if (r.status === 401 && attempt === 0) {
+      access = null;
+      continue;
+    }
+    return {status: r.status, text: await r.text()};
+  }
+  return {status: 401, text: 'SIGMA не пускает.'};
+}
 const api = <T>(path: string, init?: {method?: string; body?: unknown}) => call<T>(API, path, init);
 const chs = <T>(path: string) => call<T>(CHS, path);
 

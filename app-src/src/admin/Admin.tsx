@@ -19,10 +19,12 @@ import MenuPage from './MenuPage';
 import StockPage from './StockPage';
 import {ChecksPage, ShiftsPage} from './Checks';
 import Expenses from './Expenses';
+import AgentPage from './AgentPage';
 
 type Me = {admin: {login: string; name: string}; sync: Sync; sigma: boolean};
 const PAGES = [
   {id: 'summary', label: 'Сводка'},
+  {id: 'agent', label: 'Помощник'},
   {id: 'shifts', label: 'Смены'},
   {id: 'checks', label: 'Чеки'},
   {id: 'expenses', label: 'Расходы'},
@@ -173,6 +175,7 @@ function Shell({me, reload}: {me: Me; reload: () => void}) {
         {page === 'expenses' && <Expenses key={stamp} />}
         {page === 'menu' && <MenuPage key={stamp} />}
         {page === 'stock' && <StockPage key={stamp} />}
+        {page === 'agent' && <AgentPage />}
       </main>
       <PasswordDialog isOpen={pass} onClose={() => setPass(false)} />
     </AppShell>

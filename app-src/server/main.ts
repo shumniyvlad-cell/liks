@@ -13,7 +13,8 @@ import type postgres from 'postgres';
 import {migrate, sql} from './db';
 import {sendSms} from './sms';
 import {Bad} from './bad';
-import {addAdmin, mountAdmin} from './admin';
+import {addAdmin, mountAdmin, needAdmin} from './admin';
+import {mountAgent, resetAgentRuns} from './agent';
 import {liveMenu, rebuildMenu, seedMenu} from './menu';
 import {onMenuChange, saveAtolToken, saveOfflineToken, sync} from './sigma';
 
@@ -149,9 +150,15 @@ function readLine(raw: unknown): Line {
 const app = new Hono().basePath('/api');
 // Фото блюда из админки — до 3 МБ JPEG, всё остальное — JSON до 32 КБ.
 const isPhoto = (path: string) => /^\/api\/admin\/menu\/[^/]+\/photo$/.test(path);
+// Сообщение помощнику с файлами — до 30 МБ JSON; запросы помощника в кассу — до 2 МБ.
+const isAgentSend = (path: string) => /^\/api\/admin\/agent\/chats\/[^/]+\/send$/.test(path);
+const isAgentSigma = (path: string) => path.startsWith('/api/agent/sigma/');
 const smallBody = bodyLimit({maxSize: 32 * 1024});
 const photoBody = bodyLimit({maxSize: 3 * 1024 * 1024});
-app.use('*', (c, next) => (isPhoto(c.req.path) ? photoBody : smallBody)(c, next));
+const agentBody = bodyLimit({maxSize: 30 * 1024 * 1024});
+const sigmaBody = bodyLimit({maxSize: 2 * 1024 * 1024});
+app.use('*', (c, next) =>
+  (isPhoto(c.req.path) ? photoBody : isAgentSend(c.req.path) ? agentBody : isAgentSigma(c.req.path) ? sigmaBody : smallBody)(c, next));
 // Запросы, меняющие данные, — только JSON (фото — JPEG) и только со своего адреса.
 app.use('*', async (c, next) => {
   if (c.req.method !== 'GET') {
@@ -346,6 +353,7 @@ app.post('/staff/orders/:id', async (c) => {
 });
 
 mountAdmin(app, {limit, ip});
+mountAgent(app, needAdmin);
 
 await migrate();
 
@@ -378,6 +386,7 @@ if (cmd === 'sigma-atol') {
   process.exit(0);
 }
 
+await resetAgentRuns();
 await seedMenu();
 await rebuildMenu();
 onMenuChange(rebuildMenu);

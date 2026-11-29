@@ -42,7 +42,7 @@ export async function addAdmin(login: string, name: string) {
 
 type Limit = (key: string, max: number, windowMs: number) => void;
 
-async function needAdmin(c: Context) {
+export async function needAdmin(c: Context) {
   const t = getCookie(c, COOKIE);
   if (t) {
     const [a] = await sql<{id: string; login: string; name: string}[]>`
