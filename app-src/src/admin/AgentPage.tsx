@@ -228,13 +228,30 @@ export default function AgentPage() {
   if (!on) return <EmptyState title="Помощник ещё не подключён" description="Влад включает его на сервере. Как только включит, здесь можно будет писать." />;
 
   const options = chats.map((c) => ({value: c.id, label: `${c.title || 'Новый разговор'} · ${when(c.updated_at)}`}));
+  const curChat = chats.find((c) => c.id === cur);
   return (
-    <VStack gap={3}>
+    <section className="adm-agent">
+      <nav className="adm-agent__list" aria-label="Разговоры">
+        <Button label="Новый разговор" variant="primary" onClick={newChat} />
+        <ul>
+          {chats.map((c) => (
+            <li key={c.id}>
+              <button type="button" className="adm-agent__chat" aria-current={c.id === cur ? 'true' : undefined} onClick={() => setCur(c.id)}>
+                <span>{c.title || 'Новый разговор'}</span>
+                <small>{when(c.updated_at)}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!chats.length && <Text color="secondary">Разговоров пока нет.</Text>}
+      </nav>
+      <VStack gap={3}>
       <HStack gap={2} wrap="wrap" align="end">
-        {chats.length > 0 && (
-          <Selector label="Разговор" isLabelHidden options={options} value={cur ?? ''} onChange={(v) => setCur(v)} />
-        )}
-        <Button label="Новый разговор" variant="secondary" onClick={newChat} />
+        <span className="adm-agent__picker">
+          {chats.length > 0 && <Selector label="Разговор" isLabelHidden options={options} value={cur ?? ''} onChange={(v) => setCur(v)} />}
+        </span>
+        <span className="adm-agent__new"><Button label="Новый разговор" variant="secondary" onClick={newChat} /></span>
+        <span className="adm-agent__title">{curChat ? curChat.title || 'Новый разговор' : 'Новый разговор'}</span>
         {cur && <Button label="Удалить" variant="ghost" onClick={() => setDel(true)} isDisabled={running} />}
       </HStack>
 
@@ -247,7 +264,7 @@ export default function AgentPage() {
             onSubmit={(v) => void send(v)}
             onStop={stop}
             isStopShown={running}
-            isDisabled={sending || recSec !== null}
+            isDisabled={sending}
             placeholder={recSec !== null ? 'Идёт запись голосового…' : 'Напишите, наговорите или пришлите фото и файлы'}
             headerActions={
               <HStack gap={1}>
@@ -314,6 +331,7 @@ export default function AgentPage() {
       <AlertDialog isOpen={del} onOpenChange={setDel} title="Удалить разговор?"
         description="Переписка удалится из админки. То, что помощник уже внёс в кассу, останется."
         actionLabel="Удалить" cancelLabel="Отмена" onAction={remove} />
-    </VStack>
+      </VStack>
+    </section>
   );
 }

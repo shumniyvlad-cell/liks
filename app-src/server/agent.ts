@@ -144,22 +144,22 @@ export function mountAgent(app: Hono, needAdmin: (c: Context) => Promise<{login:
 
   /* ── чат в админке ── */
   app.get('/admin/agent/chats', async (c) => {
-    await needAdmin(c);
-    const rows = await sql`select id, title, created_by, updated_at from agent_chats order by updated_at desc limit 100`;
+    const a = await needAdmin(c);
+    const rows = await sql`select id, title, created_by, updated_at from agent_chats where owner = ${a.login} order by updated_at desc limit 200`;
     return c.json({on: agentOn, chats: rows});
   });
 
   app.post('/admin/agent/chats', async (c) => {
     const a = await needAdmin(c);
     const id = randomUUID();
-    await sql`insert into agent_chats (id, created_by) values (${id}, ${a.name || a.login})`;
+    await sql`insert into agent_chats (id, created_by, owner) values (${id}, ${a.name || a.login}, ${a.login})`;
     return c.json({id});
   });
 
   app.get('/admin/agent/chats/:id', async (c) => {
-    await needAdmin(c);
+    const a = await needAdmin(c);
     const id = c.req.param('id');
-    const [chat] = await sql`select id, title, created_by, updated_at from agent_chats where id = ${id}`;
+    const [chat] = await sql`select id, title, created_by, updated_at from agent_chats where id = ${id} and owner = ${a.login}`;
     if (!chat) throw new Bad('Разговор не найден.', 404);
     const msgs = await sql`select id, role, text, steps, files, status, author, created_at from agent_msgs where chat_id = ${id} order by id`;
     return c.json({chat, msgs, running: runs.has(id)});
@@ -169,7 +169,7 @@ export function mountAgent(app: Hono, needAdmin: (c: Context) => Promise<{login:
     const a = await needAdmin(c);
     if (!agentOn) throw new Bad('Помощник ещё не подключён.', 503);
     const id = c.req.param('id');
-    const [chat] = await sql<{title: string}[]>`select title from agent_chats where id = ${id}`;
+    const [chat] = await sql<{title: string}[]>`select title from agent_chats where id = ${id} and owner = ${a.login}`;
     if (!chat) throw new Bad('Разговор не найден.', 404);
     if (runs.has(id)) throw new Bad('Помощник ещё отвечает. Дождитесь или нажмите «Остановить».', 409);
     const b = (await c.req.json().catch(() => ({}))) as {text?: unknown; files?: unknown};
@@ -192,9 +192,11 @@ export function mountAgent(app: Hono, needAdmin: (c: Context) => Promise<{login:
   });
 
   app.get('/admin/agent/file/:msg/:name', async (c) => {
-    await needAdmin(c);
+    const a = await needAdmin(c);
     const msg = c.req.param('msg'), name = safeName(c.req.param('name'));
     if (!/^\d+$/.test(msg)) throw new Bad('Файл не найден.', 404);
+    const [own] = await sql`select 1 from agent_msgs m join agent_chats ch on ch.id = m.chat_id where m.id = ${msg} and ch.owner = ${a.login}`;
+    if (!own) throw new Bad('Файл не найден.', 404);
     const data = await readFile(path.join(FILES, msg, name)).catch(() => null);
     if (!data) throw new Bad('Файл не найден.', 404);
     const ext = name.split('.').pop()!.toLowerCase();
@@ -209,16 +211,17 @@ export function mountAgent(app: Hono, needAdmin: (c: Context) => Promise<{login:
   });
 
   app.post('/admin/agent/chats/:id/stop', async (c) => {
-    await needAdmin(c);
-    runs.get(c.req.param('id'))?.abort();
+    const a = await needAdmin(c);
+    const [own] = await sql`select 1 from agent_chats where id = ${c.req.param('id')} and owner = ${a.login}`;
+    if (own) runs.get(c.req.param('id'))?.abort();
     return c.json({ok: true});
   });
 
   app.post('/admin/agent/chats/:id/delete', async (c) => {
-    await needAdmin(c);
+    const a = await needAdmin(c);
     const id = c.req.param('id');
     if (runs.has(id)) throw new Bad('Сначала остановите ответ.', 409);
-    await sql`delete from agent_chats where id = ${id}`;
+    await sql`delete from agent_chats where id = ${id} and owner = ${a.login}`;
     return c.json({ok: true});
   });
 }

@@ -190,6 +190,9 @@ export async function migrate() {
       created_at timestamptz not null default now()
     );
     create index if not exists agent_msgs_chat on agent_msgs (chat_id, id);
+    -- Разговоры у каждого свои: владелец — логин админа. Старые разговоры — по имени автора.
+    alter table agent_chats add column if not exists owner text;
+    update agent_chats c set owner = a.login from admins a where c.owner is null and a.name = c.created_by;
     create table if not exists agent_sigma_log (
       id bigserial primary key,
       at timestamptz not null default now(),
