@@ -155,10 +155,21 @@ async function syncItems() {
     rows.push(...r.rows);
     if (r.rows.length < 200) break;
   }
-  const seen: string[] = [];
+  // У позиции меню бывает несколько вариантов («на альтернативном молоке», «1/2»), каждый — отдельный товар.
+  // Приложению нужна одна цена на позицию: берём обычный вариант, надбавки приложение считает само.
+  type Pick = {p: MatrixRow; v: MatrixRow['variations'][number]};
+  const extra = (p: MatrixRow) => /альтернативн|1\/2/i.test(p.name);
+  const best = new Map<string, Pick>();
   for (const p of rows)
     for (const v of p.variations) {
       if (!v.menuProduct || (v.menu && v.menu.id !== MENU_ID)) continue;
+      const was = best.get(v.menuProduct.id);
+      if (!was || (extra(was.p) && !extra(p)) || (extra(was.p) === extra(p) && (v.price ?? 0) < (was.v.price ?? 0))) best.set(v.menuProduct.id, {p, v});
+    }
+  const seen: string[] = [];
+  for (const {p, v} of best.values()) {
+    if (!v.menuProduct) continue;
+    {
       seen.push(v.menuProduct.id);
       await sql`
         insert into sigma_items (id, product_id, variation_id, name, price, unit, seen_at)
@@ -166,6 +177,7 @@ async function syncItems() {
         on conflict (id) do update set product_id = excluded.product_id, variation_id = excluded.variation_id,
           name = excluded.name, price = excluded.price, unit = excluded.unit, seen_at = now()`;
     }
+  }
   // Удалённые из кассы позиции убираем: приложение их тоже скроет.
   if (seen.length) await sql`delete from sigma_items where not (id = any(${seen}))`;
   return seen.length;
