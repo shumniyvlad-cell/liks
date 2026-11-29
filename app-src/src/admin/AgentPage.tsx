@@ -44,18 +44,6 @@ async function prepare(f: File): Promise<Att> {
   return {name: f.name, b64: await toB64(f), size: f.size};
 }
 const fileUrl = (msg: string, name: string) => `${import.meta.env.BASE_URL}api/admin/agent/file/${msg}/${encodeURIComponent(name)}`;
-/** Ответ вслух: голос телефона, без знаков разметки. */
-function speak(text: string) {
-  const s = window.speechSynthesis;
-  if (!s) return false;
-  s.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/[*_#`>|]/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1'));
-  u.lang = 'ru-RU';
-  u.voice = s.getVoices().find((v) => v.lang.startsWith('ru')) ?? null;
-  s.speak(u);
-  return true;
-}
-
 function Files({msg, files}: {msg: string; files: (string | FileRef)[]}) {
   const refs = files.map((f) => (typeof f === 'string' ? {name: f, kind: 'file' as const, old: true} : {...f, old: false}));
   if (!refs.length) return null;
@@ -306,7 +294,6 @@ export default function AgentPage() {
                   <Files msg={m.id} files={m.files} />
                   {m.status !== 'running' && m.text && (
                     <HStack gap={1}>
-                      <Button label="Озвучить" size="sm" variant="ghost" onClick={() => void (speak(m.text) || toast({body: 'Этот браузер не умеет читать вслух.'}))} />
                       <Button label="Скопировать" size="sm" variant="ghost" onClick={() => void navigator.clipboard?.writeText(m.text).then(() => toast({body: 'Скопировано'}))} />
                     </HStack>
                   )}
