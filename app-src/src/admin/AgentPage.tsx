@@ -15,7 +15,8 @@ import {useToast} from '@astryxdesign/core/Toast';
 import {adm, type AdminError} from './api';
 
 type Chat = {id: string; title: string; created_by: string; updated_at: string};
-type Msg = {id: string; role: 'user' | 'assistant'; text: string; steps: string[]; files: string[]; status: string; author: string; created_at: string};
+type FileRef = {name: string; kind: 'image' | 'audio' | 'file'};
+type Msg = {id: string; role: 'user' | 'assistant'; text: string; steps: string[]; files: (string | FileRef)[]; status: string; author: string; created_at: string};
 type Thread = {chat: Chat; msgs: Msg[]; running: boolean};
 type Att = {name: string; b64: string; size: number};
 
@@ -42,6 +43,50 @@ async function prepare(f: File): Promise<Att> {
   if (f.size > MAX_FILE) throw new Error(`«${f.name}» больше 12 МБ.`);
   return {name: f.name, b64: await toB64(f), size: f.size};
 }
+const fileUrl = (msg: string, name: string) => `${import.meta.env.BASE_URL}api/admin/agent/file/${msg}/${encodeURIComponent(name)}`;
+/** Ответ вслух: голос телефона, без знаков разметки. */
+function speak(text: string) {
+  const s = window.speechSynthesis;
+  if (!s) return false;
+  s.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[*_#`>|]/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1'));
+  u.lang = 'ru-RU';
+  u.voice = s.getVoices().find((v) => v.lang.startsWith('ru')) ?? null;
+  s.speak(u);
+  return true;
+}
+
+function Files({msg, files}: {msg: string; files: (string | FileRef)[]}) {
+  const refs = files.map((f) => (typeof f === 'string' ? {name: f, kind: 'file' as const, old: true} : {...f, old: false}));
+  if (!refs.length) return null;
+  const images = refs.filter((f) => f.kind === 'image' && !f.old);
+  const audio = refs.filter((f) => f.kind === 'audio' && !f.old);
+  const other = refs.filter((f) => f.kind === 'file' || f.old);
+  return (
+    <VStack gap={1}>
+      {images.length > 0 && (
+        <HStack gap={1} wrap="wrap">
+          {images.map((f) => (
+            <a key={f.name} href={fileUrl(msg, f.name)} target="_blank" rel="noreferrer" className="adm-att-img">
+              <img src={fileUrl(msg, f.name)} alt={f.name} loading="lazy" />
+            </a>
+          ))}
+        </HStack>
+      )}
+      {audio.map((f) => <audio key={f.name} className="adm-att-audio" controls preload="none" src={fileUrl(msg, f.name)} />)}
+      {other.length > 0 && (
+        <HStack gap={1} wrap="wrap">
+          {other.map((f) =>
+            f.old ? <Token key={f.name} label={f.name} /> : (
+              <a key={f.name} className="adm-att-file" href={fileUrl(msg, f.name)} target="_blank" rel="noreferrer" download={f.name}>{f.name}</a>
+            ),
+          )}
+        </HStack>
+      )}
+    </VStack>
+  );
+}
+
 const when = (s: string) => new Date(s).toLocaleString('ru-RU', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
 
 export default function AgentPage() {
@@ -56,6 +101,8 @@ export default function AgentPage() {
   const [sending, setSending] = useState(false);
   const [del, setDel] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const rec = useRef<MediaRecorder | null>(null);
+  const [recSec, setRecSec] = useState<number | null>(null);
 
   const loadChats = useCallback(() => {
     setErr('');
@@ -98,9 +145,10 @@ export default function AgentPage() {
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const send = async (value: string) => {
+  const send = async (value: string, extra: Att[] = []) => {
     const body = value.trim();
-    if (!body && !atts.length) return;
+    const all = [...atts, ...extra];
+    if (!body && !all.length) return;
     let id = cur;
     setSending(true);
     try {
@@ -108,7 +156,7 @@ export default function AgentPage() {
         id = (await adm<{id: string}>('/agent/chats', {body: {}})).id;
         setCur(id);
       }
-      await adm(`/agent/chats/${id}/send`, {body: {text: body, files: atts.map(({name, b64}) => ({name, b64}))}});
+      await adm(`/agent/chats/${id}/send`, {body: {text: body, files: all.map(({name, b64}) => ({name, b64}))}});
       setText('');
       setAtts([]);
       await loadThread(id);
@@ -119,6 +167,61 @@ export default function AgentPage() {
       setSending(false);
     }
   };
+  /** Голосовое: запись с микрофона, по второму нажатию — сразу отправка вместе с набранным текстом. */
+  const voice = async () => {
+    if (rec.current) return rec.current.stop();
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    } catch {
+      return toast({body: 'Нет доступа к микрофону. Разрешите его в настройках браузера.'});
+    }
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t)) ?? '';
+    const r = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
+    const parts: Blob[] = [];
+    const started = Date.now();
+    const tick = setInterval(() => setRecSec(Math.round((Date.now() - started) / 1000)), 500);
+    r.ondataavailable = (e) => void (e.data.size && parts.push(e.data));
+    r.onstop = async () => {
+      clearInterval(tick);
+      stream.getTracks().forEach((tr) => tr.stop());
+      rec.current = null;
+      setRecSec(null);
+      const blob = new Blob(parts, {type: r.mimeType});
+      if (Date.now() - started < 800 || !blob.size) return;
+      const ext = r.mimeType.includes('mp4') ? 'm4a' : 'webm';
+      void send(text, [{name: `Голосовое.${ext}`, b64: await toB64(blob), size: blob.size}]);
+    };
+    rec.current = r;
+    setRecSec(0);
+    r.start();
+  };
+
+  // Фото и файлы можно вставить из буфера или перетащить в окно.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.clipboardData?.files.length) {
+        e.preventDefault();
+        void attach(e.clipboardData.files);
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      if (e.dataTransfer?.files.length) {
+        e.preventDefault();
+        void attach(e.dataTransfer.files);
+      }
+    };
+    const onOver = (e: DragEvent) => e.preventDefault();
+    window.addEventListener('paste', onPaste);
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('dragover', onOver);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+      window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragover', onOver);
+    };
+  });
+
   const stop = () => cur && adm(`/agent/chats/${cur}/stop`, {body: {}}).catch(() => {});
   const remove = () => {
     if (!cur) return;
@@ -142,7 +245,7 @@ export default function AgentPage() {
         {cur && <Button label="Удалить" variant="ghost" onClick={() => setDel(true)} isDisabled={running} />}
       </HStack>
 
-      <input ref={fileRef} type="file" multiple hidden accept="image/*,.pdf,.xlsx,.xls,.csv,.docx,.txt" onChange={(e) => void attach(e.target.files)} />
+      <input ref={fileRef} type="file" multiple hidden accept="image/*,audio/*,.pdf,.xlsx,.xls,.csv,.docx,.txt" onChange={(e) => void attach(e.target.files)} />
       <ChatLayout
         composer={
           <ChatComposer
@@ -151,9 +254,16 @@ export default function AgentPage() {
             onSubmit={(v) => void send(v)}
             onStop={stop}
             isStopShown={running}
-            isDisabled={sending}
-            placeholder="Напишите помощнику: акция, накладная, остатки…"
-            headerActions={<Button label="Прикрепить файл" size="sm" variant="ghost" onClick={() => fileRef.current?.click()} />}
+            isDisabled={sending || recSec !== null}
+            placeholder={recSec !== null ? 'Идёт запись голосового…' : 'Напишите, наговорите или пришлите фото и файлы'}
+            headerActions={
+              <HStack gap={1}>
+                <Button label="Файл или фото" size="sm" variant="ghost" onClick={() => fileRef.current?.click()} isDisabled={recSec !== null} />
+                <Button
+                  label={recSec !== null ? `Отправить голосовое · ${Math.floor(recSec / 60)}:${String(recSec % 60).padStart(2, '0')}` : 'Голосом'}
+                  size="sm" variant={recSec !== null ? 'primary' : 'ghost'} onClick={() => void voice()} isDisabled={sending || running} />
+              </HStack>
+            }
             drawer={
               atts.length ? (
                 <ChatComposerDrawer count={atts.length}>
@@ -168,7 +278,7 @@ export default function AgentPage() {
         emptyState={
           <EmptyState
             title="С чего начнём?"
-            description="Например: «придумай акцию на тихие часы с 15 до 17», «внеси накладную с фото», «сколько в остатках молока и на сколько дней хватит»."
+            description="Пишите, наговаривайте голосом, присылайте фото накладных и таблицы. Например: «придумай акцию на тихие часы с 15 до 17», «внеси накладную с фото», «сделай Excel с остатками»."
           />
         }>
         {t && t.msgs.length > 0 ? (
@@ -176,12 +286,8 @@ export default function AgentPage() {
             {t.msgs.map((m) =>
               m.role === 'user' ? (
                 <ChatMessage key={m.id} sender="user">
-                  {m.files.length > 0 && (
-                    <HStack gap={1} wrap="wrap">
-                      {m.files.map((f, i) => <Token key={i} label={f} />)}
-                    </HStack>
-                  )}
-                  {m.text && <ChatMessageBubble>{m.text}</ChatMessageBubble>}
+                  <Files msg={m.id} files={m.files} />
+                  {m.text && <ChatMessageBubble><span className="adm-pre">{m.text}</span></ChatMessageBubble>}
                 </ChatMessage>
               ) : (
                 <ChatMessage key={m.id} sender="assistant">
@@ -197,6 +303,13 @@ export default function AgentPage() {
                       <Text color="secondary">{m.status === 'running' ? 'Думает…' : 'Без ответа.'}</Text>
                     )}
                   </ChatMessageBubble>
+                  <Files msg={m.id} files={m.files} />
+                  {m.status !== 'running' && m.text && (
+                    <HStack gap={1}>
+                      <Button label="Озвучить" size="sm" variant="ghost" onClick={() => void (speak(m.text) || toast({body: 'Этот браузер не умеет читать вслух.'}))} />
+                      <Button label="Скопировать" size="sm" variant="ghost" onClick={() => void navigator.clipboard?.writeText(m.text).then(() => toast({body: 'Скопировано'}))} />
+                    </HStack>
+                  )}
                 </ChatMessage>
               ),
             )}

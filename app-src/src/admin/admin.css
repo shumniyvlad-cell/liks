@@ -93,3 +93,16 @@ dt.adm-dl__sum { color: var(--color-text-primary); font-weight: 700; }
 /* расходы */
 .adm-exp { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--spacing-3); padding: var(--spacing-2) var(--spacing-3); }
 @media (max-width: 560px) { .adm-exp { grid-template-columns: minmax(0, 1fr) auto; } .adm-exp .adm-row__t { grid-column: 1 / -1; } }
+
+/* помощник: вложения в сообщениях */
+.adm-att-img { display: block; width: 132px; height: 132px; border-radius: var(--radius-element); overflow: hidden; background: var(--photo-bg); }
+.adm-att-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.adm-att-img:focus-visible, .adm-att-file:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.adm-att-audio { width: min(320px, 100%); height: 40px; }
+.adm-att-file {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 var(--spacing-3); border-radius: var(--radius-element);
+  border: 1px solid var(--line); background: var(--color-background-surface); color: var(--color-text-primary); text-decoration: none; font-weight: 600;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.adm-att-file:hover { border-color: color-mix(in oklab, var(--brand) 40%, transparent); }
+.adm-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
